@@ -3587,6 +3587,14 @@ class HaClimate(RestoreEntity, ClimateEntity, HAEntity):
         if self._device.is_area_trv:
             return HVACMode.HEAT
 
+        if self._device.uses_local_heating_mode:
+            local_mode = getattr(self._device, "localMode", None)
+            authorization = getattr(self._device, "authorization", None)
+            if local_mode in self.OFF_LOCAL_MODES or authorization == "STOP":
+                return HVACMode.OFF
+            if local_mode == "NORMAL":
+                return HVACMode.COOL if authorization == "COOLING" else HVACMode.HEAT
+
         if (
             getattr(self, "_uses_local_mode_presets", False)
             and getattr(self._device, "localMode", None) == "STOP"
@@ -3666,6 +3674,11 @@ class HaClimate(RestoreEntity, ClimateEntity, HAEntity):
     def hvac_action(self) -> HVACAction | None:
         """Return the current running action."""
         if self._device.general_control_lock == "off":
+            return HVACAction.OFF
+        if (
+            self._device.uses_local_heating_mode
+            and self._resolve_hvac_mode() == HVACMode.OFF
+        ):
             return HVACAction.OFF
         if self._device.is_area_trv:
             return (
@@ -3780,6 +3793,14 @@ class HaClimate(RestoreEntity, ClimateEntity, HAEntity):
     @property
     def reported_target_temperature(self) -> float | None:
         """Return the actual target reported by TYDOM, without pending requests."""
+        if self._device.uses_local_heating_mode:
+            # Keep the actual frost target visible, as in the local zone patch.
+            # This is feedback only; switching modes never writes a setpoint.
+            for name in ("setpoint", "heatSetpoint"):
+                value = getattr(self._device, name, None)
+                if value is not None:
+                    return float(value)
+            return None
         if self._device.general_control_lock == "off":
             return None
         if self._uses_local_mode:
@@ -3879,6 +3900,18 @@ class HaClimate(RestoreEntity, ClimateEntity, HAEntity):
         """Set new target hvac mode."""
         self._device.validate_general_hvac_mode()
         self._remember_confirmed_target()
+        if self._device.uses_local_heating_mode and hvac_mode in (
+            HVACMode.OFF,
+            HVACMode.HEAT,
+        ):
+            await self._async_track_command(
+                "hvac_mode",
+                hvac_mode,
+                self._device.set_hvac_mode(
+                    "STOP" if hvac_mode == HVACMode.OFF else "NORMAL"
+                ),
+            )
+            return
         if self._device.is_area_trv:
             return
 

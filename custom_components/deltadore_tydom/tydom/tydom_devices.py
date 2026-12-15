@@ -923,6 +923,23 @@ class TydomBoiler(TydomDevice):
 
         return modes
 
+    @property
+    def uses_local_heating_mode(self) -> bool:
+        """Recognize the locally switched frost-protected heating zones."""
+        metadata = self._metadata or {}
+        local = metadata.get("localMode", {})
+        thermic = metadata.get("thermicLevel", {})
+        return (
+            not self.is_area_controlled
+            and "hvacMode" not in metadata
+            # These zones advertise the installation's heating/cooling season
+            # even though NORMAL/STOP must be sent to the zone-local register.
+            and self._supports_command_value("comfortMode", "COOLING")
+            and "w" in local.get("permission", "")
+            and {"NORMAL", "STOP"}.issubset(local.get("enum_values", []))
+            and set(thermic.get("enum_values", [])) == {"STOP", "ANTI_FROST"}
+        )
+
     def _uses_zone_authorization(self) -> bool:
         """Return True when heat/cool is driven by zone authorization."""
         return (
@@ -997,6 +1014,11 @@ class TydomBoiler(TydomDevice):
         """Set hvac mode (ANTI_FROST/NORMAL/STOP)."""
         self.validate_general_hvac_mode()
         LOGGER.debug("setting hvac mode to %s", mode)
+        if self.uses_local_heating_mode and mode in ("NORMAL", "STOP"):
+            await self._tydom_client.put_devices_data(
+                self._id, self._endpoint, "localMode", mode
+            )
+            return
         # Mode changes must not clear or replace the setpoint. TYDOM retains
         # the user's last setpoint and restores it when heating resumes.
         if self.is_area_trv:
