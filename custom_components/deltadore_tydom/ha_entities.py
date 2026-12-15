@@ -3634,6 +3634,10 @@ class HaClimate(RestoreEntity, ClimateEntity, HAEntity):
         if thermic_level is not None or authorization is not None:
             if thermic_level == "STOP" or authorization == "STOP":
                 return HVACMode.OFF
+            # The installation's season does not override a thermostat's
+            # explicit frost mode. Preserve the legacy AUTO mapping.
+            if getattr(self._device, "hvacMode", None) == "ANTI_FROST":
+                return self.dict_modes_dd_to_ha["ANTI_FROST"]
             if authorization == "COOLING":
                 return HVACMode.COOL
             if authorization == "HEATING":
@@ -3706,6 +3710,14 @@ class HaClimate(RestoreEntity, ClimateEntity, HAEntity):
         thermic_level = getattr(self._device, "thermicLevel", None)
         if thermic_level == "STOP" or authorization == "STOP":
             return HVACAction.OFF
+        if (
+            thermic_level == "ANTI_FROST"
+            or getattr(self._device, "hvacMode", None) == "ANTI_FROST"
+        ):
+            # Frost protection is enabled, but these registers do not report
+            # whether it is currently heating. A saved comfort target and the
+            # installation's authorization cannot establish the running action.
+            return None
 
         current = self.current_temperature
         target = self.reported_target_temperature
@@ -3834,6 +3846,9 @@ class HaClimate(RestoreEntity, ClimateEntity, HAEntity):
 
         if hasattr(self._device, "hvacMode"):
             hvac_mode = getattr(self._device, "hvacMode", None)
+            if hvac_mode == "ANTI_FROST":
+                # A retained comfort setpoint is not the active frost target.
+                return None
             if hvac_mode in ("HEATING", "NORMAL"):
                 if hasattr(self._device, "setpoint"):
                     setpoint = getattr(self._device, "setpoint", None)

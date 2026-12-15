@@ -912,6 +912,63 @@ class RequestedClimateTargetTests(IsolatedAsyncioTestCase):
                 self.assertEqual(entity.hvac_action, action)
 
 
+class LegacyAntiFrostFeedbackTests(TestCase):
+    """Frost mode must win over the installation's heating authorization."""
+
+    def climate(self, **feedback):
+        data = {
+            "hvacMode": "ANTI_FROST",
+            "authorization": "HEATING",
+            "thermicLevel": "ANTI_FROST",
+            "antifrostOn": True,
+            "setpoint": 21,
+            "temperature": 18,
+        }
+        data.update(feedback)
+        return _thermostat(
+            metadata={
+                "hvacMode": {
+                    "permission": "rw",
+                    "enum_values": ["NORMAL", "ANTI_FROST", "STOP"],
+                },
+                "authorization": {
+                    "permission": "r",
+                    "enum_values": ["HEATING", "STOP"],
+                },
+                "setpoint": {"permission": "rw", "min": 7, "max": 30},
+            },
+            data=data,
+        )[0]
+
+    def test_antifrost_overrides_season_and_withholds_saved_comfort_target(self):
+        entity = self.climate()
+        self.assertEqual(entity.hvac_mode, HVACMode.AUTO)
+        self.assertIsNone(entity.hvac_action)
+        self.assertIsNone(entity.reported_target_temperature)
+
+    def test_antifrost_without_target_does_not_invent_heating(self):
+        entity = self.climate(setpoint=None)
+        self.assertEqual(entity.hvac_mode, HVACMode.AUTO)
+        self.assertIsNone(entity.hvac_action)
+
+    def test_explicit_stop_still_wins(self):
+        entity = self.climate(thermicLevel="STOP")
+        self.assertEqual(entity.hvac_mode, HVACMode.OFF)
+        self.assertEqual(entity.hvac_action, entities_module.HVACAction.OFF)
+
+    def test_normal_heating_resumes_from_live_feedback(self):
+        entity = self.climate(
+            hvacMode="NORMAL", thermicLevel="COMFORT", antifrostOn=False
+        )
+        self.assertEqual(entity.hvac_mode, HVACMode.HEAT)
+        self.assertEqual(entity.hvac_action, entities_module.HVACAction.HEATING)
+        self.assertEqual(entity.reported_target_temperature, 21)
+
+    def test_thermic_antifrost_does_not_imply_active_heating(self):
+        entity, _ = _reversible_zone()
+        self.assertIsNone(entity.hvac_action)
+
+
 class ReversibleZoneAntiFrostPresetTests(IsolatedAsyncioTestCase):
     """Ensure reversible zones expose and write the frost-protection preset."""
 
