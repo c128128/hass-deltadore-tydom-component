@@ -1122,9 +1122,6 @@ class TydomBoiler(TydomDevice):
         elif mode == "STOP":
             if hasattr(self, "hvacMode"):
                 await self._tydom_client.put_devices_data(
-                    self._id, self._endpoint, "setpoint", None
-                )
-                await self._tydom_client.put_devices_data(
                     self._id, self._endpoint, "hvacMode", "STOP"
                 )
                 await self._tydom_client.put_devices_data(
