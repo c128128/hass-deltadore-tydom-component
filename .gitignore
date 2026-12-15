@@ -11,8 +11,16 @@ __pycache__
 .vscode
 coverage.xml
 .ruff_cache
+/tools/captures/
 
 
 # Home Assistant configuration
 config/*
 !config/configuration.yaml
+# Development documentation
+PR_DESCRIPTION.md
+/.vs
+
+
+# Add Python virtual env 
+.venv/
